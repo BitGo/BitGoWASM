@@ -9,9 +9,11 @@ unmaintained = "all"
 ignore = [
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint >=0.7.6 is unreachable behind k256 0.13.4 (musig2/secp); the affected constant-time ops are not exposed on attacker-controlled input in wasm-utxo's k256 usage" },
     # zebra-chain is a native-only dev dependency for Zcash cross-checks, not shipped WASM.
-    # No patched versions exist; remove each ignore when zebra-chain drops that dependency.
+    # Either no patched version exists or it is unreachable behind zebra-chain's pins;
+    # remove each ignore when zebra-chain moves past it.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono is used through native-only dev dependency zebra-chain" },
     { id = "RUSTSEC-2026-0542", reason = "unmaintained humantime is used through native-only dev dependency zebra-chain" },
+    { id = "RUSTSEC-2026-0620", reason = "patched curve25519-dalek 5.1.0 is excluded by ed25519-zebra 5.0.0's >=5.0,<5.1 pin in the zebra-chain cohort; native-only dev dependency, not shipped WASM; the vulnerable AVX-512 backend is not enabled in any of our builds" },
 ]
 # Deny multiple versions of dependencies
 [bans]

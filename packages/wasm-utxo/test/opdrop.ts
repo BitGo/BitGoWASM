@@ -1,6 +1,6 @@
 import * as assert from "assert";
 import * as utxolib from "@bitgo/utxo-lib";
-import { Descriptor } from "../js/index.js";
+import { Descriptor, isWasmUtxoError } from "../js/index.js";
 import { finalizePsbt, updateInputWithDescriptor } from "./psbt.util.js";
 import { getFixture } from "./fixtures.js";
 
@@ -92,5 +92,55 @@ describe("CLV with OP_DROP", function () {
       signedTx.toString("hex"),
       await getFixture("test/fixtures/opdrop.json", signedTx.toString("hex")),
     );
+  });
+});
+
+describe("payload_drop is size-limited at 520 bytes outside taproot (COINS-2130)", function () {
+  // A payload_drop push beyond MAX_SCRIPT_ELEMENT_SIZE (520) is
+  // consensus-unspendable in Segwitv0/Legacy at spend time — funds frozen
+  // forever (COINS-2130). miniscript-13.0.0-bitgo.7 rejects such scripts at
+  // parse time. The r: wrapper (Terminal::Drop) carries no payload and
+  // stays legal — it is the CoreDAO staking shape covered above.
+  function payloadDropDescriptor(bytes: number): string {
+    const xpub = rootWalletKeys.triple[0].toBase58() + "/*";
+    return `wsh(and_v(payload_drop(${"00".repeat(bytes)}),pk(${xpub})))`;
+  }
+
+  function assertRejectsOversized(fn: () => unknown): void {
+    assert.throws(
+      fn,
+      (e: unknown) =>
+        isWasmUtxoError(e) &&
+        e instanceof Error &&
+        e.message.includes(
+          "payload_drop payloads over 520 bytes are not allowed outside taproot context",
+        ),
+    );
+  }
+
+  it("520 bytes, the last consensus-spendable size, parses in wsh", () => {
+    const descriptor = Descriptor.fromString(payloadDropDescriptor(520), "derivable");
+    assert.ok(descriptor);
+  });
+
+  it("521 bytes is rejected with the drop-gate error", () => {
+    assertRejectsOversized(() => Descriptor.fromString(payloadDropDescriptor(521), "derivable"));
+  });
+
+  it("1024 bytes is rejected with the drop-gate error", () => {
+    assertRejectsOversized(() => Descriptor.fromString(payloadDropDescriptor(1024), "derivable"));
+  });
+});
+
+describe("payload_drop in taproot is not size-limited", function () {
+  it("tr() with a 521-byte payload parses (sBTC deposit-leaf shape)", () => {
+    // BIP341 NUMS unspendable internal key, so only the script path can spend.
+    const internalKey = "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0";
+    const signersKey = "c9c2312ca406dcb8eed50b829b5292f5fb3e846db0a556af61cc53834ce75421";
+    const descriptor = `tr(${internalKey},{c:and_v(payload_drop(${"00".repeat(
+      521,
+    )}),pk_k(${signersKey})),pk(${signersKey})})`;
+    const parsed = Descriptor.fromStringDetectType(descriptor);
+    assert.ok(parsed);
   });
 });
