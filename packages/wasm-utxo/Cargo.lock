@@ -1984,7 +1984,7 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 [[package]]
 name = "miniscript"
 version = "13.0.0"
-source = "git+https://github.com/BitGo/rust-miniscript?tag=miniscript-13.0.0-bitgo.5#d4f80008dc31f6a8512ccce260709808cc34d483"
+source = "git+https://github.com/BitGo/rust-miniscript?tag=miniscript-13.0.0-bitgo.7#1314b51fd443643612bb2dcf8b51311a482993fc"
 dependencies = [
  "bech32",
  "bitcoin",
