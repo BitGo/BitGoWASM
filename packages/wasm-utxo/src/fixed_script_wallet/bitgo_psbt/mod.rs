@@ -118,7 +118,13 @@ pub use psbt_wallet_output::ParsedOutput;
 /// Describes a single input for `from_half_signed_legacy_transaction`.
 pub enum HydrationUnspentInput {
     /// A regular wallet input with derivation chain, index, and value.
-    Wallet(ScriptIdWithValue),
+    Wallet {
+        script_id: ScriptIdWithValue,
+        /// Derivation prefix the input was created under, relative and without a leading
+        /// `m/` (e.g. `44/0/<h1>/<h2>`). `None` derives under the wallet keys' own
+        /// prefixes, which is the legacy behaviour.
+        derivation_prefix: Option<String>,
+    },
     /// A P2SH-P2PK replay protection input. The caller provides the expected pubkey so it can be
     /// validated against the redeemScript embedded in the legacy transaction.
     ReplayProtection {
@@ -617,6 +623,9 @@ impl BitGoPsbt {
         tx: &miniscript::bitcoin::Transaction,
         unspents: &[HydrationUnspentInput],
     ) -> Result<(), String> {
+        use miniscript::bitcoin::bip32::DerivationPath;
+        use std::str::FromStr;
+
         if tx.input.len() != unspents.len() {
             return Err(format!(
                 "Input count mismatch: tx has {} inputs, got {} unspents",
@@ -625,12 +634,49 @@ impl BitGoPsbt {
             ));
         }
 
+        // One transaction can spend inputs created under different prefixes (legacy and
+        // per-wallet). A key set carries one prefix per key, so build one set per distinct
+        // prefix and pick it per input; `None` uses the caller's keys unchanged.
+        let mut keys_by_prefix: std::collections::HashMap<
+            String,
+            crate::fixed_script_wallet::RootWalletKeys,
+        > = std::collections::HashMap::new();
+
         for (i, (tx_in, unspent)) in tx.input.iter().zip(unspents.iter()).enumerate() {
             match unspent {
-                HydrationUnspentInput::Wallet(sv) => {
+                HydrationUnspentInput::Wallet {
+                    script_id: sv,
+                    derivation_prefix,
+                } => {
                     let script_id = ScriptId {
                         chain: sv.chain,
                         index: sv.index,
+                    };
+                    let keys = match derivation_prefix {
+                        None => wallet_keys,
+                        Some(prefix) => {
+                            if !keys_by_prefix.contains_key(prefix) {
+                                let path = DerivationPath::from_str(&format!("m/{}", prefix))
+                                    .map_err(|e| {
+                                        format!(
+                                            "Input {}: invalid derivation prefix {:?}: {}",
+                                            i, prefix, e
+                                        )
+                                    })?;
+                                let built = crate::fixed_script_wallet::RootWalletKeys::new_with_derivation_prefixes(
+                                    wallet_keys.xpubs,
+                                    [path.clone(), path.clone(), path],
+                                )
+                                .map_err(|e| {
+                                    format!(
+                                        "Input {}: derivation prefix {:?}: {}",
+                                        i, prefix, e
+                                    )
+                                })?;
+                                keys_by_prefix.insert(prefix.clone(), built);
+                            }
+                            keys_by_prefix.get(prefix).expect("inserted above")
+                        }
                     };
                     Self::add_wallet_input_to_psbt(
                         psbt,
@@ -639,7 +685,7 @@ impl BitGoPsbt {
                         tx_in.previous_output.txid,
                         tx_in.previous_output.vout,
                         sv.value,
-                        wallet_keys,
+                        keys,
                         script_id,
                         psbt_wallet_input::WalletInputOptions {
                             sign_path: None,
@@ -4648,11 +4694,14 @@ mod tests {
                     .ok_or_else(|| format!("Input {} has no witnessUtxo", i))?
                     .value
                     .to_sat();
-                Ok(HydrationUnspentInput::Wallet(ScriptIdWithValue {
-                    chain,
-                    index,
-                    value,
-                }))
+                Ok(HydrationUnspentInput::Wallet {
+                    script_id: ScriptIdWithValue {
+                        chain,
+                        index,
+                        value,
+                    },
+                    derivation_prefix: None,
+                })
             })
             .collect::<Result<Vec<_>, String>>()?;
 

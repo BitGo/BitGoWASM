@@ -143,7 +143,17 @@ export type ParseOutputsOptions = {
 };
 
 export type HydrationUnspent =
-  | { chain: number; index: number; value: bigint } // wallet input
+  | {
+      chain: number;
+      index: number;
+      value: bigint;
+      /**
+       * Derivation prefix the input was created under, relative and without a leading
+       * `m/` (e.g. `44/0/<h1>/<h2>`). Omit it for the wallet keys' own prefixes.
+       * Lets one transaction hydrate inputs from both the legacy and per-wallet scheme.
+       */
+      derivationPrefix?: string;
+    } // wallet input
   | { pubkey: Uint8Array; value: bigint }; // P2SH-P2PK replay protection input
 
 export class BitGoPsbt<

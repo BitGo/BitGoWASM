@@ -298,14 +298,24 @@ impl TryFromJsValue for crate::fixed_script_wallet::bitgo_psbt::HydrationUnspent
                 .as_f64()
                 .ok_or_else(|| WasmUtxoError::new("'index' must be a number"))?
                 as u32;
+            // Optional: the derivation prefix the input was created under. Missing or
+            // null means the wallet keys' own prefixes (legacy behaviour).
+            let derivation_prefix = match js_sys::Reflect::get(item, &"derivationPrefix".into()) {
+                Ok(v) if !v.is_undefined() && !v.is_null() => Some(
+                    v.as_string()
+                        .ok_or_else(|| WasmUtxoError::new("'derivationPrefix' must be a string"))?,
+                ),
+                _ => None,
+            };
             Ok(
-                crate::fixed_script_wallet::bitgo_psbt::HydrationUnspentInput::Wallet(
-                    ScriptIdWithValue {
+                crate::fixed_script_wallet::bitgo_psbt::HydrationUnspentInput::Wallet {
+                    script_id: ScriptIdWithValue {
                         chain,
                         index,
                         value,
                     },
-                ),
+                    derivation_prefix,
+                },
             )
         }
     }

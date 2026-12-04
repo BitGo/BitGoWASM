@@ -9,11 +9,11 @@ use miniscript::bitcoin::secp256k1::Secp256k1;
 use miniscript::bitcoin::Txid;
 
 use super::psbt_wallet_input::{SignPath, SignerKey};
-use super::{BitGoPsbt, ParsedTransaction, ScriptId, WalletInputOptions};
+use super::{BitGoPsbt, HydrationUnspentInput, ParsedTransaction, ScriptId, WalletInputOptions};
 use crate::fixed_script_wallet::test_utils::get_test_wallet_keys;
 use crate::fixed_script_wallet::wallet_keys::tests::get_test_wallet_xprvs;
-use crate::fixed_script_wallet::wallet_prefix::derive_wallet_prefix_path;
-use crate::fixed_script_wallet::{ReplayProtection, RootWalletKeys, XpubTriple};
+use crate::fixed_script_wallet::wallet_prefix::{derive_wallet_prefix, derive_wallet_prefix_path};
+use crate::fixed_script_wallet::{ReplayProtection, RootWalletKeys, ScriptIdWithValue, XpubTriple};
 use crate::Network;
 
 const BTC_COIN_TYPE: u32 = 0;
@@ -342,5 +342,92 @@ fn hardened_derivation_prefix_is_an_error() {
     assert_eq!(
         crate::error::WasmErrorCode::code(&crate::error::WasmUtxoError::from(err)),
         "WalletKeysError.HardenedDerivationPrefix"
+    );
+}
+
+/// Hydrating a transaction whose inputs were created under different prefixes: the caller
+/// supplies one prefix per input, and each input must come back at its own derivation path.
+#[test]
+fn hydrates_inputs_under_different_prefixes() {
+    let xpubs = xpubs();
+    let legacy_keys = RootWalletKeys::new(xpubs);
+    let bip44_keys = bip44_build_keys(xpubs, BTC_COIN_TYPE);
+    let bip44_prefix = derive_wallet_prefix(&xpubs, BTC_COIN_TYPE).unwrap();
+    let chain = 20u32;
+
+    let options = || WalletInputOptions {
+        sign_path: None,
+        sequence: None,
+        prev_tx: None,
+    };
+    let mut psbt = BitGoPsbt::new(Network::Bitcoin, &legacy_keys, Some(2), Some(0));
+    psbt.add_wallet_input_at_index(
+        0,
+        Txid::from_byte_array([1u8; 32]),
+        0,
+        100_000,
+        &legacy_keys,
+        ScriptId { chain, index: 0 },
+        options(),
+    )
+    .unwrap();
+    psbt.add_wallet_input_at_index(
+        1,
+        Txid::from_byte_array([2u8; 32]),
+        0,
+        100_000,
+        &bip44_keys,
+        ScriptId { chain, index: 0 },
+        options(),
+    )
+    .unwrap();
+
+    let tx_bytes = psbt.get_unsigned_tx_bytes();
+    let unspents = [
+        HydrationUnspentInput::Wallet {
+            script_id: ScriptIdWithValue {
+                chain,
+                index: 0,
+                value: 100_000,
+            },
+            derivation_prefix: None,
+        },
+        HydrationUnspentInput::Wallet {
+            script_id: ScriptIdWithValue {
+                chain,
+                index: 0,
+                value: 100_000,
+            },
+            derivation_prefix: Some(bip44_prefix.clone()),
+        },
+    ];
+
+    let hydrated =
+        BitGoPsbt::from_network_format(&tx_bytes, Network::Bitcoin, &legacy_keys, &unspents)
+            .expect("hydrate mixed-prefix transaction");
+
+    let paths: Vec<Vec<String>> = hydrated
+        .psbt()
+        .inputs
+        .iter()
+        .map(|input| {
+            input
+                .bip32_derivation
+                .values()
+                .map(|(_, path)| path.to_string())
+                .collect()
+        })
+        .collect();
+
+    assert!(
+        paths[0].iter().all(|p| p.ends_with("0/0/20/0")),
+        "legacy input paths: {:?}",
+        paths[0]
+    );
+    let bip44_suffix = format!("{}/20/0", bip44_prefix);
+    assert!(
+        paths[1].iter().all(|p| p.ends_with(&bip44_suffix)),
+        "per-wallet input paths: {:?}",
+        paths[1]
     );
 }
