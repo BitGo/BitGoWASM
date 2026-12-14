@@ -23,6 +23,10 @@ import { ZcashUnifiedAddress } from "../../js/fixedScriptWallet/ZcashUnifiedAddr
 // NU6.3 (Ironwood) testnet activation height.
 const NU6_3_TESTNET_HEIGHT = 4134000;
 
+// NU8 (ZIP-280) testnet activation height. v6 transactions remain valid but
+// must carry the NU8 consensus branch id once this height activates.
+const NU8_TESTNET_HEIGHT = 4726000;
+
 // A valid raw Orchard/Ironwood receiver (43 bytes), derived in Rust from
 // SpendingKey([7u8; 32]) → FullViewingKey → address_at(0, External).
 const RECIPIENT = Buffer.from(
@@ -73,6 +77,16 @@ describe("ZcashIronwoodBitGoPsbt v6 (Ironwood)", function () {
   it("creates an Ironwood PSBT with the Ironwood version group id", function () {
     const psbt = buildShieldPsbt();
     assert.strictEqual(psbt.versionGroupId, IRONWOOD_VERSION_GROUP_ID);
+  });
+
+  it("creates an Ironwood v6 PSBT with the NU8 branch id at NU8 activation", function () {
+    const psbt = ZcashIronwoodBitGoPsbt.createEmpty("zcashTest", walletKeys, {
+      blockHeight: NU8_TESTNET_HEIGHT,
+    });
+
+    assert.ok(psbt instanceof ZcashIronwoodBitGoPsbt);
+    assert.strictEqual(psbt.versionGroupId, IRONWOOD_VERSION_GROUP_ID);
+    assert.strictEqual(psbt.consensusBranchId, 0x42e13092);
   });
 
   it("computes a canonical v6 txid and 32-byte per-input sighash that survive a serialize round-trip", function () {

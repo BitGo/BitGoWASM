@@ -39,6 +39,7 @@ pub enum NetworkUpgrade {
     Nu6_2,
     Nu6_3,
     Nu7,
+    Nu8,
 }
 
 /// Parameters for a single network upgrade
@@ -66,6 +67,7 @@ impl NetworkUpgrade {
         NetworkUpgrade::Nu6_2,
         NetworkUpgrade::Nu6_3,
         NetworkUpgrade::Nu7,
+        NetworkUpgrade::Nu8,
     ];
 
     /// Get the parameters for this network upgrade
@@ -135,6 +137,14 @@ impl NetworkUpgrade {
                 branch_id: 0x77190ad9,
                 mainnet_activation_height: 3543405,
                 testnet_activation_height: 4465026,
+            },
+            // https://zips.z.cash/zip-0280 — NU8. The NU8 epoch uses branch id
+            // 0x42e13092; ZIP-280 keeps v5 and v6 transaction formats valid after
+            // activation while introducing v7 for new post-quantum features.
+            NetworkUpgrade::Nu8 => UpgradeParams {
+                branch_id: 0x42e13092,
+                mainnet_activation_height: 3685000,
+                testnet_activation_height: 4726000,
             },
         }
     }
@@ -231,6 +241,33 @@ mod tests {
         assert_eq!(branch_id_for_height(3543405, true), Some(0x77190ad9));
     }
 
+    #[test]
+    fn test_nu8_activation_boundary() {
+        // ZIP-280: NU8 activates with branch 0x42e13092. v6 transactions remain
+        // valid after activation but must carry the NU8 branch id.
+        assert_eq!(
+            network_upgrade_at_height(3684999, true),
+            Some(NetworkUpgrade::Nu7)
+        );
+        assert_eq!(
+            network_upgrade_at_height(3685000, true),
+            Some(NetworkUpgrade::Nu8)
+        );
+        assert_eq!(branch_id_for_height(3684999, true), Some(0x77190ad9));
+        assert_eq!(branch_id_for_height(3685000, true), Some(0x42e13092));
+
+        assert_eq!(
+            network_upgrade_at_height(4725999, false),
+            Some(NetworkUpgrade::Nu7)
+        );
+        assert_eq!(
+            network_upgrade_at_height(4726000, false),
+            Some(NetworkUpgrade::Nu8)
+        );
+        assert_eq!(branch_id_for_height(4725999, false), Some(0x77190ad9));
+        assert_eq!(branch_id_for_height(4726000, false), Some(0x42e13092));
+    }
+
     /// Tests that verify our constants match zebra-chain crate.
     /// These tests are exhaustive - they verify ALL upgrades in zebra-chain
     /// and will fail if we're missing any.
@@ -256,6 +293,7 @@ mod tests {
                 NetworkUpgrade::Nu6_2 => ZebraNetworkUpgrade::Nu6_2,
                 NetworkUpgrade::Nu6_3 => ZebraNetworkUpgrade::Nu6_3,
                 NetworkUpgrade::Nu7 => ZebraNetworkUpgrade::Nu7,
+                NetworkUpgrade::Nu8 => ZebraNetworkUpgrade::Nu8,
             }
         }
 
@@ -276,6 +314,7 @@ mod tests {
                 ZebraNetworkUpgrade::Nu6_2 => Some(NetworkUpgrade::Nu6_2),
                 ZebraNetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_3),
                 ZebraNetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu7),
+                ZebraNetworkUpgrade::Nu8 => Some(NetworkUpgrade::Nu8),
                 #[cfg(zcash_unstable = "zfuture")]
                 ZebraNetworkUpgrade::ZFuture => None,
             }
@@ -302,7 +341,6 @@ mod tests {
                     )
                 });
 
-                // Verify round-trip (zebra-known upgrades always map back to Some)
                 assert_eq!(
                     to_zebra_upgrade(our_upgrade),
                     zebra_upgrade,
@@ -349,11 +387,6 @@ mod tests {
                 let zebra_height = to_zebra_upgrade(upgrade)
                     .activation_height(&network)
                     .map(|h| h.0);
-
-                // For upgrades with no assigned zebra mainnet height yet (e.g. a future
-                // NU8 before its deployment ZIP assigns one), we use u32::MAX as a
-                // sentinel. When zebra publishes a real mainnet height the Some(expected)
-                // arm fails against the sentinel, prompting us to update ours.
                 match zebra_height {
                     Some(expected) => assert_eq!(
                         upgrade.mainnet_activation_height(),
@@ -362,6 +395,11 @@ mod tests {
                         upgrade,
                         upgrade.mainnet_activation_height(),
                         expected
+                    ),
+                    None if upgrade == NetworkUpgrade::Nu8 => assert_eq!(
+                        upgrade.mainnet_activation_height(),
+                        3685000,
+                        "NU8 mainnet height is pinned from ZIP-280 until zebra-chain exposes it"
                     ),
                     None => assert_eq!(
                         upgrade.mainnet_activation_height(),

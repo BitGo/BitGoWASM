@@ -28,10 +28,11 @@ This project is under active development.
 Zcash support includes:
 
 - **Network Upgrade Awareness**: Automatic consensus branch ID determination based on block height
-- **All Network Upgrades**: Support for Overwinter, Sapling, Blossom, Heartwood, Canopy, Nu5, Nu6, Nu6_1, Nu6_2, Nu6_3, and Nu7
-- **NU7 (ZIP-259)**: Testnet activation at block 4465026; Mainnet activation at block 3543405 (~2026-11-05, ZIP editors agreed 2026-10-20). Version 4 transactions are invalid under NU7 per ZIP-2003, so a v4 build at or after that height is rejected rather than signed and left unbroadcastable
+- **All Network Upgrades**: Support for Overwinter, Sapling, Blossom, Heartwood, Canopy, Nu5, Nu6, Nu6_1, Nu6_2, Nu6_3, Nu7, and Nu8
+- **NU7 (ZIP-259)**: Testnet activation at block 4465026; Mainnet activation at block 3543405. Version 4 transactions are invalid under NU7 per ZIP-2003, so a v4 build at or after that height is rejected rather than signed and left unbroadcastable
+- **NU8 (ZIP-280)**: Testnet activation at block 4726000; Mainnet activation at block 3685000. Version 6 transactions remain valid after activation and carry the NU8 consensus branch ID `0x42e13092`
 - **Height-Based API**: Preferred `createEmpty()` method automatically selects correct consensus rules
-- **Parity Testing**: Validated against `zebra-chain` for accuracy across all network upgrades
+- **Parity Testing**: Validated against `zebra-chain` for upstream-supported network upgrades; NU8 branch ID and Testnet height are covered by zebra-chain, and the Mainnet activation height is pinned from ZIP-280 until zebra-chain exposes it
 
 ## Inspect Feature
 
