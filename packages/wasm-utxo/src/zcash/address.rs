@@ -195,6 +195,36 @@ mod tests {
         }
 
         #[test]
+        fn resolves_a_tex_address_exactly_like_its_transparent_address() {
+            for (coin, tex, transparent) in [
+                (
+                    "zec",
+                    "tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte",
+                    "t1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC",
+                ),
+                (
+                    "tzec",
+                    "textest1s2rt77ggv6q989lr49rkgzmh5slsksa90ej7wz",
+                    "tmMcWbZU8t39htCR1fQRfRSHtkW4p3Ax5Se",
+                ),
+            ] {
+                for resolve_shielded in [true, false] {
+                    let resolve = |address| {
+                        to_output_script_or_shielded_receiver_with_coin(
+                            address,
+                            coin,
+                            resolve_shielded,
+                        )
+                        .unwrap()
+                    };
+                    assert_eq!(resolve(tex), resolve(transparent), "{tex}");
+                }
+                assert!(has_transparent_receiver(tex, coin), "{tex}");
+                assert!(!has_orchard_receiver(tex, coin), "{tex}");
+            }
+        }
+
+        #[test]
         fn errors_on_a_wrong_network_unified_address_rather_than_succeeding() {
             // The mainnet UA's HRP ("u") doesn't match testnet's ("utest"), so
             // `looks_like_unified_for_network` itself returns false — this never reaches
