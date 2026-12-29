@@ -2,7 +2,8 @@
 //! network/coin address codecs in [`crate::address::networks`].
 
 use crate::address::networks::to_output_script_with_coin;
-use crate::address::AddressError;
+use crate::address::{AddressCodec, AddressError, ZCASH_TEST_TEX, ZCASH_TEX};
+use crate::Network;
 
 type Result<T> = std::result::Result<T, AddressError>;
 
@@ -94,6 +95,24 @@ pub fn has_transparent_receiver(address: &str, coin: &str) -> bool {
             .is_some();
     }
     to_output_script_with_coin(address, coin).is_ok()
+}
+
+/// Whether `address` is a ZIP 320 TEX address for `coin`'s network.
+///
+/// ZIP 320 requires that a transaction paying a TEX address spends only transparent inputs. The
+/// decoded script is an ordinary P2PKH script, so this has to be checked while the address string
+/// is still available.
+///
+/// A plain membership check, not a decoder: returns `false` (rather than erroring) for a malformed
+/// TEX address, one on the wrong network, any other kind of address, or a `coin` that is not
+/// Zcash. `false` therefore does not mean that `address` is valid.
+pub fn is_tex_address(address: &str, coin: &str) -> bool {
+    let codec = match Network::from_coin_name(coin) {
+        Some(Network::Zcash) => ZCASH_TEX,
+        Some(Network::ZcashTestnet) => ZCASH_TEST_TEX,
+        _ => return false,
+    };
+    codec.decode(address).is_ok()
 }
 
 #[cfg(test)]
@@ -333,6 +352,59 @@ mod tests {
                 "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
                 "btc"
             ));
+        }
+
+        /// (id, network, input, whether `input` is valid) for every ZIP 320 vector in `direction`.
+        fn tex_vectors(direction: &str) -> Vec<(String, String, String, bool)> {
+            let s = crate::fixed_script_wallet::test_utils::fixtures::load_fixture(
+                "zcash/tex_address.json",
+            )
+            .expect("load tex_address.json");
+            let f: serde_json::Value = serde_json::from_str(&s).expect("parse tex_address.json");
+            let field = |c: &serde_json::Value, key: &str| c[key].as_str().unwrap().to_string();
+            let cases = f["cases"].as_array().unwrap().iter();
+            let cases = cases.filter(|c| c["direction"] == direction);
+            let vectors: Vec<_> = cases
+                .map(|c| {
+                    let valid = c["expect"].is_string();
+                    (
+                        field(c, "id"),
+                        field(c, "network"),
+                        field(c, "input"),
+                        valid,
+                    )
+                })
+                .collect();
+            assert!(!vectors.is_empty());
+            vectors
+        }
+
+        #[test]
+        fn is_tex_address_is_true_only_for_valid_tex_on_its_own_network() {
+            let vectors = tex_vectors("decode");
+            for (id, _, address, _) in &vectors {
+                for (network, coin) in [("main", "zec"), ("test", "tzec")] {
+                    // Some vectors are only invalid because they name the other network.
+                    let expected = vectors
+                        .iter()
+                        .any(|(_, n, a, valid)| *valid && n == network && a == address);
+                    assert_eq!(is_tex_address(address, coin), expected, "{id} {coin}");
+                }
+                for coin in ["btc", "ltc", "not a coin", ""] {
+                    assert!(!is_tex_address(address, coin), "{id} {coin}");
+                }
+            }
+        }
+
+        #[test]
+        fn is_tex_address_is_false_for_other_zcash_addresses() {
+            let ua = fx(&ua_fixtures(), "zip316Mainnet", "unified");
+            let transparent = tex_vectors("from_transparent");
+            let transparent = transparent.iter().map(|v| v.2.as_str());
+            for address in transparent.chain([ua.as_str(), "not an address", ""]) {
+                assert!(!is_tex_address(address, "zec"), "{address}");
+                assert!(!is_tex_address(address, "tzec"), "{address}");
+            }
         }
     }
 }
