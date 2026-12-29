@@ -218,6 +218,13 @@ pub fn zcash_has_transparent_receiver(address: &str, coin: &str) -> bool {
     crate::zcash::address::has_transparent_receiver(address, coin)
 }
 
+/// Whether `address` is a ZIP 320 TEX address for `coin`'s network. `false` (never throws) for a
+/// malformed/wrong-network TEX address, any other address, or a `coin` that is not Zcash.
+#[wasm_bindgen(js_name = zcashIsTexAddress)]
+pub fn zcash_is_tex_address(address: &str, coin: &str) -> bool {
+    crate::zcash::address::is_tex_address(address, coin)
+}
+
 /// A parsed ZIP-316 Unified Address.
 ///
 /// Decode once with [`ZcashUnifiedAddress::parse`], then read each component through

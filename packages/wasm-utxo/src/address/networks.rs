@@ -12,6 +12,7 @@ use super::{
     DOGECOIN_TEST, ECASH, ECASH_CASHADDR, ECASH_TEST, ECASH_TEST_CASHADDR, LITECOIN,
     LITECOIN_BECH32, LITECOIN_TEST, LITECOIN_TEST_BECH32, PEARL_BECH32, PEARL_REGTEST_BECH32,
     PEARL_TEST_BECH32, REGTEST, REGTEST_BECH32, TESTNET, TESTNET_BECH32, ZCASH, ZCASH_TEST,
+    ZCASH_TEST_TEX, ZCASH_TEX,
 };
 use crate::bitcoin::Script;
 use crate::fixed_script_wallet::wallet_scripts::OutputScriptType;
@@ -44,8 +45,8 @@ fn get_decode_codecs(network: Network) -> Vec<&'static dyn AddressCodec> {
         Network::DogecoinTestnet => vec![&DOGECOIN_TEST],
         Network::Litecoin => vec![&LITECOIN, &LITECOIN_BECH32],
         Network::LitecoinTestnet => vec![&LITECOIN_TEST, &LITECOIN_TEST_BECH32],
-        Network::Zcash => vec![&ZCASH],
-        Network::ZcashTestnet => vec![&ZCASH_TEST],
+        Network::Zcash => vec![&ZCASH, &ZCASH_TEX],
+        Network::ZcashTestnet => vec![&ZCASH_TEST, &ZCASH_TEST_TEX],
         // Pearl is Taproot-only; bech32m addresses only, no legacy codecs.
         Network::Pearl => vec![&PEARL_BECH32],
         Network::PearlTestnet => vec![&PEARL_TEST_BECH32],
@@ -872,6 +873,35 @@ mod tests {
         if let Err(e) = result {
             assert!(e.to_string().contains("Network does not support taproot"));
         }
+    }
+
+    #[test]
+    fn test_zcash_tex_addresses() {
+        for c in crate::address::tex::test_vectors("decode") {
+            let (coins, expect) = match c.network.as_str() {
+                "main" => (vec!["zec"], c.expect),
+                "test" => (vec!["tzec"], c.expect),
+                // There is no Zcash regtest network here, so neither coin may accept it.
+                _ => (vec!["zec", "tzec"], None),
+            };
+            for coin in coins {
+                let script = to_output_script_with_coin(&c.input, coin).ok();
+                let hex = script.as_ref().map(|s| s.to_hex_string());
+                assert_eq!(hex, expect, "{} ({coin})", c.id);
+            }
+        }
+
+        let tex = "tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte";
+        let t1 = "t1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC";
+        let script = to_output_script_with_coin(tex, "zec").unwrap();
+        assert_eq!(script, to_output_script_with_coin(t1, "zec").unwrap());
+        // Scripts are still encoded as t-addresses, never as TEX.
+        let encoded = from_output_script_with_network(&script, Network::Zcash).unwrap();
+        assert_eq!(encoded, t1);
+        // P2SH still decodes, and only Zcash accepts TEX.
+        let t3 = "t3WTnCGUB3Gxaq7v17mnWzPz5J3Gi8q95vs";
+        assert!(to_output_script_with_coin(t3, "zec").unwrap().is_p2sh());
+        assert!(to_output_script_with_coin(tex, "btc").is_err());
     }
 
     #[test]

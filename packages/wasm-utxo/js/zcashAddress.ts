@@ -1,6 +1,7 @@
 import {
   zcashHasOrchardReceiver,
   zcashHasTransparentReceiver,
+  zcashIsTexAddress,
   zcashToShieldedReceiverWithCoin,
   zcashToTransparentReceiverWithCoin,
 } from "./wasm/wasm_utxo.js";
@@ -59,4 +60,19 @@ export function hasOrchardReceiver(address: string, coin: CoinName): boolean {
  */
 export function hasTransparentReceiver(address: string, coin: CoinName): boolean {
   return zcashHasTransparentReceiver(address, coin);
+}
+
+/**
+ * Whether `address` is a ZIP 320 TEX address (`tex1...` / `textest1...`) for `coin`'s network.
+ *
+ * ZIP 320 requires that a transaction paying a TEX address spends only transparent inputs. Callers
+ * building a transaction funded by shielded notes must refuse to pay `address` when this returns
+ * `true`. The decoded script is an ordinary P2PKH script, so check before converting the address.
+ *
+ * A plain membership check, not a decoder: never throws. Returns `false` for a malformed or
+ * wrong-network TEX address, any other kind of address, or a `coin` that is not Zcash, so `false`
+ * does not mean that `address` is valid.
+ */
+export function isTexAddress(address: string, coin: CoinName): boolean {
+  return zcashIsTexAddress(address, coin);
 }
